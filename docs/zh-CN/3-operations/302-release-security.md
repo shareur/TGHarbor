@@ -33,11 +33,11 @@ Telegram Bot Token、API Hash、手机号、会话文件、本地配置、数据
 
 ## 容器身份与来源
 
-可移植 Compose 示例使用准确发布标签 `tgharbor:0.2.3`。容器标签是别名，不能取代已记录的镜像摘要。发布工作流把准确版本标签和提交标签视为不可变身份，只把次版本标签和 `latest` 视为仅向前移动的可变别名。Dockerfile 提供安全的本地默认值：版本 `0.2.3`、revision `uncommitted`、source `local`，created 时间戳为 Unix epoch。这些 revision、source 与 created 默认值表示非发布构建，发布镜像禁止使用。
+可移植 Compose 示例使用准确发布标签 `tgharbor:0.2.4`。容器标签是别名，不能取代已记录的镜像摘要。发布工作流把准确版本标签和提交标签视为不可变身份，只把次版本标签和 `latest` 视为仅向前移动的可变别名。Dockerfile 提供安全的本地默认值：版本 `0.2.4`、revision `uncommitted`、source `local`，created 时间戳为 Unix epoch。这些 revision、source 与 created 默认值表示非发布构建，发布镜像禁止使用。
 
 ### 注册表标签策略
 
-准确发布版本（`0.2.3`）和准确提交身份（`sha-<提交 SHA 前 12 个字符>`）不可变。若任一目标标签已存在，工作流会在注册表登录、构建或推送之前失败关闭。不得覆盖或复用不可变版本标签或 `sha-*` 标签。
+准确发布版本（`0.2.4`）和准确提交身份（`sha-<提交 SHA 前 12 个字符>`）不可变。若任一目标标签已存在，工作流会在注册表登录、构建或推送之前失败关闭。不得覆盖或复用不可变版本标签或 `sha-*` 标签。
 
 派生的次版本标签（`0.2`）和 `latest` 是可变的别名。它们可以不存在。如果存在，别名只能从同一仓库中已验证的较旧发布向前移动。在注册表登录前，工作流解析完整分页的 Docker Hub 标签目录以及每个别名的摘要。对于每个存在的别名，必须满足：
 
@@ -52,7 +52,7 @@ Telegram Bot Token、API Hash、手机号、会话文件、本地配置、数据
 
 如果多个稳定标签共享别名摘要，则使用其中最高匹配版本，但别名仍必须等于其范围内最高已发布稳定版本。工作流会拒绝以下别名：指向没有稳定版本身份的摘要、指向没有 `sha-*` 身份的摘要、指向相同或更新版本、指向非最高或回滚版本、次版本别名指向错误的主/次版本、别名彼此不一致、未知或格式错误的标签、重复元数据、分页截断或计数不一致。任何 Docker Hub API 或注册表错误都是致命的；登录前检查不发送凭据。别名策略绝不会写入稳定版本标签或 `sha-*` 标签。
 
-登录前的目录读取不是原子比较并交换。工作流无法阻止验证后发生的并发注册表变更。工作流会在注册表登录前立即重新检查别名，推送后验证只有在四个目标标签（`0.2.3`、`0.2`、`latest` 和 `sha-<前 12 个字符>`）全部解析到同一个新 OCI index 摘要，并具备所需 OCI 标签、来源证明、SBOM 和运行时冒烟结果时才通过。推送后检查失败会阻止发布，需要调查或发布新的补丁版本；它绝不授权把不可变标签或可变别名向后移动。
+登录前的目录读取不是原子比较并交换。工作流无法阻止验证后发生的并发注册表变更。工作流会在注册表登录前立即重新检查别名，推送后验证只有在四个目标标签（`0.2.4`、`0.2`、`latest` 和 `sha-<前 12 个字符>`）全部解析到同一个新 OCI index 摘要，并具备所需 OCI 标签、来源证明、SBOM 和运行时冒烟结果时才通过。推送后检查失败会阻止发布，需要调查或发布新的补丁版本；它绝不授权把不可变标签或可变别名向后移动。
 
 ### 已发布不可变镜像的仅验证恢复
 
@@ -70,14 +70,14 @@ test -z "$(git status --porcelain)"
 test -n "$TGHARBOR_IMAGE_SOURCE"
 test -n "$TGHARBOR_IMAGE_CREATED"
 docker build --pull \
-  --build-arg TGHARBOR_IMAGE_VERSION=0.2.3 \
+  --build-arg TGHARBOR_IMAGE_VERSION=0.2.4 \
   --build-arg TGHARBOR_IMAGE_REVISION="$CANDIDATE_COMMIT" \
   --build-arg TGHARBOR_IMAGE_SOURCE="$TGHARBOR_IMAGE_SOURCE" \
   --build-arg TGHARBOR_IMAGE_CREATED="$TGHARBOR_IMAGE_CREATED" \
-  --tag tgharbor:0.2.3 .
+  --tag tgharbor:0.2.4 .
 ```
 
-检查生成的 OCI 标签，并要求 title 为 `TGHarbor`、version 为 `0.2.3`、revision 为准确候选提交、source 为已验证公共来源、license 为 `Apache-2.0`，created 为所提供时间戳。真实 BuildKit SLSA v1 结构把 Git 源放在 `predicate.buildDefinition.externalParameters.configSource`，并在 `predicate.buildDefinition.resolvedDependencies` 中重复源与 revision 绑定。验证器要求一个规范源码 URI，要求 `configSource.digest.sha1` 等于发布 revision，把可选 `configSource.ref` 绑定到发布标签或提交，并主要通过 `digest.gitCommit` 绑定已解析的 Git 依赖（仅在 `gitCommit` 缺失时接受 `digest.sha1` 作为兼容别名，两者都存在时必须一致）；缺失、冲突或多个源条目、错误 URI 或 revision、格式错误结构、混用旧路径与 `configSource`，以及仅出现在构建参数或内部参数中的源码或 revision 字符串都会被拒绝。把镜像摘要与标签值一同记录，再运行最终文件系统、配置/历史和逐层扫描。历史扫描拒绝密钥泄漏：敏感值、内嵌凭据的 URL，以及敏感的 `ENV`/`ARG` 名称、赋值和不安全的运行时默认值；仅当指令语义可靠地表明载荷意图时才拒绝载荷路径，即精确解析的 `COPY`/`ADD` 源与目标操作数以及 `ENV`/`ARG` 值。`TGHARBOR_CONFIG=/config/config.yaml` 这类运行时挂载默认值不是被复制的载荷，而被复制的 `.env`、配置文件、测试、Git、会话、数据库或日志制品仍被禁止。Docker 生成的历史中的不透明 shell 命令文本不作为载荷证据，因为基础镜像的 `RUN` 命令没有可靠的参数边界；`test`、`tests`、`config.yaml` 等普通词，以及 `-Wl,-rpath='\$\$ORIGIN/../lib'` 或 `printf "*%s\n"` 等 shell、链接器或 printf 转义语法都不是载荷。逐层归档扫描是禁止载荷的权威控制：它独立检查每一层，因此后续层删除、白名单或替换的禁止文件（包括被 `RUN rm` 删除的 `.env`）仍会失败。层扫描只接受规范 tar 根目录标记 `.`，要求目录元数据，拒绝不安全链接或设备元数据，并对其他所有成员应用规范化、禁止名称、路径穿越、绝对路径、反斜杠、链接目标和重复检查。必须从不可变候选重新构建发布镜像，不得依赖可变标签。Docker 不可用时，实际容器构建仍是未通过状态；静态 Dockerfile 测试不能替代候选安全门。完成此源码/容器发布安全门不代表批准生产上线；生产上线仍需独立的恢复与部署验收。
+检查生成的 OCI 标签，并要求 title 为 `TGHarbor`、version 为 `0.2.4`、revision 为准确候选提交、source 为已验证公共来源、license 为 `Apache-2.0`，created 为所提供时间戳。真实 BuildKit SLSA v1 结构把 Git 源放在 `predicate.buildDefinition.externalParameters.configSource`，并在 `predicate.buildDefinition.resolvedDependencies` 中重复源与 revision 绑定。验证器要求一个规范源码 URI，要求 `configSource.digest.sha1` 等于发布 revision，把可选 `configSource.ref` 绑定到发布标签或提交，并主要通过 `digest.gitCommit` 绑定已解析的 Git 依赖（仅在 `gitCommit` 缺失时接受 `digest.sha1` 作为兼容别名，两者都存在时必须一致）；缺失、冲突或多个源条目、错误 URI 或 revision、格式错误结构、混用旧路径与 `configSource`，以及仅出现在构建参数或内部参数中的源码或 revision 字符串都会被拒绝。把镜像摘要与标签值一同记录，再运行最终文件系统、配置/历史和逐层扫描。历史扫描拒绝密钥泄漏：敏感值、内嵌凭据的 URL，以及敏感的 `ENV`/`ARG` 名称、赋值和不安全的运行时默认值；仅当指令语义可靠地表明载荷意图时才拒绝载荷路径，即精确解析的 `COPY`/`ADD` 源与目标操作数以及 `ENV`/`ARG` 值。`TGHARBOR_CONFIG=/config/config.yaml` 这类运行时挂载默认值不是被复制的载荷，而被复制的 `.env`、配置文件、测试、Git、会话、数据库或日志制品仍被禁止。Docker 生成的历史中的不透明 shell 命令文本不作为载荷证据，因为基础镜像的 `RUN` 命令没有可靠的参数边界；`test`、`tests`、`config.yaml` 等普通词，以及 `-Wl,-rpath='\$\$ORIGIN/../lib'` 或 `printf "*%s\n"` 等 shell、链接器或 printf 转义语法都不是载荷。逐层归档扫描是禁止载荷的权威控制：它独立检查每一层，因此后续层删除、白名单或替换的禁止文件（包括被 `RUN rm` 删除的 `.env`）仍会失败。层扫描只接受规范 tar 根目录标记 `.`，要求目录元数据，拒绝不安全链接或设备元数据，并对其他所有成员应用规范化、禁止名称、路径穿越、绝对路径、反斜杠、链接目标和重复检查。策略区分全局敏感材料与项目及运行时所有的载荷布局：仓库元数据、仅本地文档、凭据、配置、会话、数据库和未识别的日志路径始终全局禁止；`tests` 等项目专用测试目录名在应用树、运行时挂载根和已安装 TGHarbor 包中禁止，在其他位置也同样禁止，只有非项目依赖包在 Python `site-packages` 或 `dist-packages` 树内自带的测试夹具可以接受。合法的 Debian 包管理器日志 `var/log/alternatives.log`、`var/log/apt/history.log`、`var/log/apt/term.log` 和 `var/log/dpkg.log` 可接受，其他 `.log` 路径仍被禁止。绝对符号链接和硬链接目标按容器根而非宿主机解释：去掉前导根后，每个组件都在相同的镜像根策略下校验，因此合法的 Debian `etc/alternatives/awk -> /usr/bin/mawk` 链接可接受，而解析到禁止目录、基名或后缀，或使用歧义根、路径穿越、反斜杠或 Windows 盘符形式的目标会失败。相对符号链接目标按成员父目录解析；硬链接名称保持归档根相对。链接绝不会被解压或跟随。必须从不可变候选重新构建发布镜像，不得依赖可变标签。Docker 不可用时，实际容器构建仍是未通过状态；静态 Dockerfile 测试不能替代候选安全门。完成此源码/容器发布安全门不代表批准生产上线；生产上线仍需独立的恢复与部署验收。
 
 凭据或会话可能泄露时必须先撤销或轮换。重写历史不能让仍有效的凭据变安全。与所有仓库用户协调历史重写，并在完成后重新扫描所有引用。
 

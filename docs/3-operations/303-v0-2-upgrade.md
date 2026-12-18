@@ -10,7 +10,7 @@ version 4 and no migration is required for it. Rehearse this procedure on copies
 production.
 
 An installation that already uses schema 4 needs no migration step. Back up and stop the
-service as described below, then start the 0.2.3 build; initialization confirms schema
+service as described below, then start the 0.2.4 build; initialization confirms schema
 version 4 and changes no table. A build that supports schema 4 still refuses a database
 whose `user_version` is newer than 4 instead of guessing at an unknown layout.
 

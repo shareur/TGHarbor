@@ -43,7 +43,7 @@ resulting session is persisted under the configured sessions path.
 
 The example uses project-scoped Docker-managed volumes named `tgharbor_data` and
 `tgharbor_downloads`. It contains no fixed host storage path and runs as the non-root
-user built into the image. It pins the local image name to `tgharbor:0.2.3` rather
+user built into the image. It pins the local image name to `tgharbor:0.2.4` rather
 than a floating minor tag. The user session must exist before unattended startup:
 
 ```bash
@@ -58,7 +58,7 @@ The Compose build uses OCI provenance defaults that identify an uncommitted loca
 build. A release image must instead be built from an immutable candidate with the
 revision, source, and created arguments required by the
 [release-security procedure](302-release-security.md#container-identity-and-provenance).
-The local `tgharbor:0.2.3` tag is not an immutable deployment identity; verify and
+The local `tgharbor:0.2.4` tag is not an immutable deployment identity; verify and
 record the release image digest before any rollout.
 
 Compose maps `config.yaml` read-only. The database and both Telegram sessions live in
@@ -148,7 +148,8 @@ restore from a verified backup rather than deleting the database.
 ## Bot use
 
 - Send or forward one media message in a private conversation with the Bot.
-- Send one `https://t.me/<name>/<id>` or `https://t.me/c/<id>/<id>` link.
+- Send one `https://t.me/<name>/<id>` or `https://t.me/c/<id>/<id>` link. A bare
+  Telegram `?single` suffix is accepted and ignored.
 - Use `/status` for pending/running tasks, `/status <job-id>` for one task, and
   `/history [page]` for terminal history.
 - Use `/cancel <job-id>` to cancel pending work or request cancellation of running

@@ -4,6 +4,13 @@ This project follows a Keep a Changelog style while it remains pre-1.0.
 
 ## Unreleased
 
+## 0.2.4 - 2026-12-18
+
+This corrective patch release on the schema-4 public release line accepts Telegram's
+bare `?single` share flag on supported message links and includes the Docker image
+verifier corrections needed for read-only verification of an existing immutable image.
+It does not move the published `0.2.3` tag or its recorded image digest.
+
 ### Added
 
 - Read-only `Docker image verification` workflow (`.github/workflows/docker-verify.yml`)
@@ -17,6 +24,13 @@ This project follows a Keep a Changelog style while it remains pre-1.0.
 
 ### Fixed
 
+- Telegram message links now accept the exact bare lowercase `?single` share flag for
+  the already-supported public and private message-link forms, without changing peer
+  or message-ID interpretation. The flag is discarded before normalization, so query-free
+  links remain unchanged and no query text enters stored identifiers, filenames, logs,
+  SQL, or provider calls. Other query parameters, values, duplicates, case variants,
+  fragments, credentials, alternate hosts, extra path segments, and malformed IDs remain
+  rejected.
 - The read-only `Docker image verification` workflow now authenticates its GitHub
   metadata reads with the ephemeral `github.token`, scoped to the two resolver and
   verification metadata steps. Tag and default-branch resolution therefore works for a
@@ -42,7 +56,23 @@ This project follows a Keep a Changelog style while it remains pre-1.0.
 - Layer scanning accepts only the canonical tar root directory marker `.` with
   directory metadata and rejects non-directory or duplicate root markers, unsafe link
   or device metadata, and dot components that would bypass normalization, forbidden
-  name, traversal, absolute path, backslash, or link-target checks.
+  name, traversal, absolute path, backslash, or link-target checks. Absolute symlink
+  and hardlink targets are now validated as container-root-relative paths instead of
+  being rejected as host-absolute: the leading root is stripped and every component is
+  checked under the same image-root forbidden-path policy, so the legitimate Debian
+  `etc/alternatives/awk -> /usr/bin/mawk` link is accepted while ambiguous roots,
+  traversal, backslashes, Windows drive forms, and targets resolving to forbidden
+  directories, basenames, or suffixes still fail. Relative symbolic-link targets keep
+  resolving against the member parent, hardlink names stay archive-root-relative, and
+  links are never extracted or followed. Layer policy now separates globally sensitive
+  paths from project- and runtime-owned payload layout: repository metadata, local
+  documentation, secrets, configuration, sessions, databases, and unrecognized log
+  paths remain globally forbidden, while dependency-owned test fixtures inside a
+  non-project Python `site-packages` or `dist-packages` package and the legitimate
+  Debian package-manager logs `var/log/alternatives.log`, `var/log/apt/history.log`,
+  `var/log/apt/term.log`, and `var/log/dpkg.log` are accepted. Project test directories
+  in `/app`, `/src`, the installed TGHarbor package, runtime mount roots, and alternate
+  locations remain rejected.
 - Provenance verification supports the BuildKit SLSA v1 shape observed from the
   published image, binding
   `predicate.buildDefinition.externalParameters.configSource` and
@@ -54,10 +84,13 @@ This project follows a Keep a Changelog style while it remains pre-1.0.
 ### Notes
 
 - These corrections enable verification-only recovery for an image whose immutable
-  tag and digest already exist. They do not move `v0.2.3`, change schema 4 or version
-  `0.2.3`, alter the Dockerfile or image contents, or publish another image. No
-  existing-image verification run has been executed yet, so no recovery or release
-  success is claimed.
+  tag and digest already exist. They do not move the published `v0.2.3` tag or its
+  recorded image digest. `0.2.4` aligns the package, runtime, Docker build default,
+  Compose example, and release procedure; the database schema remains 4 and no
+  migration is required. No new image publication or deployment is claimed by this
+  release preparation. Verification of the existing `v0.2.3` image remains a separate
+  read-only operation, and no existing-image verification run has been executed yet,
+  so no recovery or release success is claimed.
 
 ## 0.2.3 - 2026-11-24
 

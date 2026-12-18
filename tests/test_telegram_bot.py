@@ -447,6 +447,69 @@ async def test_link_is_enqueued_for_user_session(tmp_path: Path) -> None:
     assert job.batch_expected_size == 1
 
 
+@pytest.mark.parametrize(
+    ("link", "expected_chat", "expected_message_id"),
+    [
+        ("https://t.me/vcx5j0wa1e35b/281?single", "vcx5j0wa1e35b", 281),
+        ("https://t.me/c/123456789/42?single", "-100123456789", 42),
+        (
+            "  https://t.me/vcx5j0wa1e35b/281?single\n",
+            "vcx5j0wa1e35b",
+            281,
+        ),
+    ],
+)
+async def test_single_flag_link_enqueues_without_suffix(
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+    link: str,
+    expected_chat: str,
+    expected_message_id: int,
+) -> None:
+    bot, queue = await controller(tmp_path)
+    event = FakeEvent(sender_id=1001, text=link)
+    caplog.set_level(logging.DEBUG)
+
+    await bot.handle_event(event)
+    job = await queue.claim_next("worker")
+
+    assert job is not None
+    assert job.source_session is SourceSession.USER
+    assert job.source_chat == expected_chat
+    assert job.source_message_id == expected_message_id
+    assert job.batch_id is None
+    assert job.batch_expected_size == 1
+    assert "?" not in job.source_chat
+    assert "single" not in job.source_chat
+    assert "?" not in event.responses[0]
+    assert "single" not in event.responses[0]
+    assert "single" not in caplog.text
+    async with aiosqlite.connect(queue.path) as connection:
+        row = await (
+            await connection.execute("SELECT source_chat, source_message_id, dedupe_key FROM jobs")
+        ).fetchone()
+    assert row == (
+        expected_chat,
+        expected_message_id,
+        f"1001:user:{expected_chat}:{expected_message_id}",
+    )
+
+
+async def test_single_flag_link_deduplicates_with_query_free_link(tmp_path: Path) -> None:
+    bot, queue = await controller(tmp_path)
+    query_free = FakeEvent(sender_id=1001, text="https://t.me/vcx5j0wa1e35b/281")
+    with_single = FakeEvent(sender_id=1001, text="https://t.me/vcx5j0wa1e35b/281?single")
+
+    await bot.handle_event(query_free)
+    await bot.handle_event(with_single)
+
+    jobs = await queue.latest_for_requester(1001)
+    assert len(jobs) == 1
+    assert jobs[0].source_chat == "vcx5j0wa1e35b"
+    assert jobs[0].source_message_id == 281
+    assert query_free.responses[0].splitlines()[0] == with_single.responses[0].splitlines()[0]
+
+
 async def test_link_preview_is_enqueued_for_user_session(tmp_path: Path) -> None:
     bot, queue = await controller(tmp_path)
     event = FakeEvent(

@@ -69,17 +69,17 @@ security controls.
 
 ## Container identity and provenance
 
-The portable Compose example uses the exact release tag `tgharbor:0.2.3`. Container
+The portable Compose example uses the exact release tag `tgharbor:0.2.4`. Container
 tags are aliases and do not replace a recorded image digest. The release workflow
 treats the exact version and commit tags as immutable identities and only the minor
 and `latest` tags as forward-only mutable aliases. The Dockerfile provides safe local
-defaults: version `0.2.3`, revision `uncommitted`, source `local`, and the Unix epoch
+defaults: version `0.2.4`, revision `uncommitted`, source `local`, and the Unix epoch
 created timestamp. Those revision, source, and created defaults identify a non-release
 build and are forbidden for a release image.
 
 ### Registry tag policy
 
-The exact release version (`0.2.3`) and the exact commit identity
+The exact release version (`0.2.4`) and the exact commit identity
 (`sha-<first 12 characters of the commit SHA>`) are immutable. The workflow fails
 closed before registry login, build, or push if either target tag already exists.
 Never overwrite or reuse an immutable version or `sha-*` tag.
@@ -126,7 +126,7 @@ credentials. The alias policy never writes a stable version or `sha-*` tag.
 The pre-login catalog read is not an atomic compare-and-swap. A concurrent registry
 change after validation cannot be prevented by the workflow. The workflow rechecks
 the aliases immediately before registry login, and post-push verification fails closed
-unless all four target tags (`0.2.3`, `0.2`, `latest`, and `sha-<first 12>`) resolve
+unless all four target tags (`0.2.4`, `0.2`, `latest`, and `sha-<first 12>`) resolve
 to the one new OCI index digest with the required OCI labels, provenance, SBOM, and
 runtime smoke result. A failed post-push check blocks the release and requires
 investigation or a new patch release; it never authorizes moving an immutable tag or
@@ -179,14 +179,14 @@ test -z "$(git status --porcelain)"
 test -n "$TGHARBOR_IMAGE_SOURCE"
 test -n "$TGHARBOR_IMAGE_CREATED"
 docker build --pull \
-  --build-arg TGHARBOR_IMAGE_VERSION=0.2.3 \
+  --build-arg TGHARBOR_IMAGE_VERSION=0.2.4 \
   --build-arg TGHARBOR_IMAGE_REVISION="$CANDIDATE_COMMIT" \
   --build-arg TGHARBOR_IMAGE_SOURCE="$TGHARBOR_IMAGE_SOURCE" \
   --build-arg TGHARBOR_IMAGE_CREATED="$TGHARBOR_IMAGE_CREATED" \
-  --tag tgharbor:0.2.3 .
+  --tag tgharbor:0.2.4 .
 ```
 
-Inspect the resulting OCI labels and require title `TGHarbor`, version `0.2.3`, the
+Inspect the resulting OCI labels and require title `TGHarbor`, version `0.2.4`, the
 exact candidate commit as revision, the verified public source, license `Apache-2.0`,
 and the supplied created timestamp. The real BuildKit SLSA v1 shape carries the Git
 source under `predicate.buildDefinition.externalParameters.configSource` and repeats
@@ -217,7 +217,23 @@ deletes, whitelists, or replaces, including an `.env` removed by `RUN rm`, still
 The layer scan accepts only the canonical
 tar root directory marker `.`, requires directory metadata, rejects unsafe link or
 device metadata, and applies normalization, forbidden-name, traversal, absolute,
-backslash, link-target, and duplicate checks to every other member.
+backslash, link-target, and duplicate checks to every other member. The policy separates
+globally sensitive material from project- and runtime-owned payload layout. Repository
+metadata, owner-only local documentation, credentials, configuration, session, database,
+and unrecognized log paths remain globally forbidden. Project-only fixture directory
+names such as `tests` are forbidden in the application trees, runtime mount roots, and
+installed TGHarbor packages, and remain forbidden in any alternate location; only
+dependency-owned test fixtures inside a non-project package under a Python
+`site-packages` or `dist-packages` tree are accepted. Legitimate Debian package-manager
+logs at `var/log/alternatives.log`, `var/log/apt/history.log`, `var/log/apt/term.log`,
+and `var/log/dpkg.log` are accepted; other `.log` paths remain forbidden. Absolute
+symlink and hardlink targets are interpreted relative to the container root, not the
+host: the leading root is stripped and every component is validated under the same
+image-root policy, so the legitimate Debian `etc/alternatives/awk -> /usr/bin/mawk`
+link is accepted while targets that resolve to forbidden directories, basenames, or
+suffixes, or that use ambiguous roots, traversal, backslashes, or Windows drive forms,
+fail. Relative symbolic-link targets resolve against the member parent; hardlink names
+remain archive-root-relative. Links are never extracted or followed.
 Rebuild the release image from the immutable candidate rather than relying on the
 mutable tag. An
 actual container build remains unpassed when Docker is unavailable; static Dockerfile

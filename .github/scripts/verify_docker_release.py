@@ -80,6 +80,7 @@ CANONICAL_SOURCE_PATTERN = re.compile(
 )
 CREATED_PATTERN = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z")
 WINDOWS_DRIVE_PATTERN = re.compile(r"^[A-Za-z]:[\\/]")
+WINDOWS_DRIVE_PREFIX_PATTERN = re.compile(r"^[A-Za-z]:")
 MAX_REGISTRY_BODY_BYTES = 32_000_000
 MAX_MANIFEST_BYTES = 4_000_000
 OCI_TAR_LAYER_MEDIA_TYPE = "application/vnd.oci.image.layer.v1.tar"
@@ -95,20 +96,135 @@ FORBIDDEN_BASENAMES = frozenset(
         ".env",
         ".env.local",
         ".env.production",
+        "agent.md",
+        "agents.md",
         "config.yaml",
         "config.yml",
         "compose.yaml",
         "compose.yml",
         "compose.override.yaml",
         "compose.local.yaml",
+        "handoff.md",
+        "roadmap.md",
     }
 )
-FORBIDDEN_DIRECTORY_NAMES = frozenset({".git", "docs", "tests"})
+# The explicit allowlists below are not exceptions to scanning: every member
+# still undergoes normalization, traversal, link, secret, basename, and suffix
+# checks. They only identify base-image artifacts whose names are legitimate
+# outside TGHarbor-owned roots.
+# Globally sensitive directories are forbidden wherever they appear in the
+# image: repository metadata and owner-only internal documentation must never
+# ship, including inside dependency-owned package trees.
+GLOBALLY_FORBIDDEN_DIRECTORY_NAMES = frozenset({".git", "docs-local"})
+# These names describe TGHarbor's project and runtime payload layout. They are
+# forbidden everywhere except for dependency-owned test fixtures inside a
+# non-project package under a Python site/dist-packages tree. The application
+# roots (/app, /src), the installed TGHarbor package, the runtime mount roots,
+# and any alternate project location remain subject to the full restriction.
+PROJECT_FORBIDDEN_DIRECTORY_NAMES = frozenset({"data", "docs", "download", "downloads", "tests"})
+DEPENDENCY_ALLOWED_DIRECTORY_NAMES = frozenset({"tests"})
+# Dockerfile runtime mounts are external volumes. The image may contain their
+# empty root directories, but never payload content beneath them.
+RUNTIME_MOUNT_ROOT_NAMES = frozenset({"config", "data", "downloads"})
 FORBIDDEN_RELATIVE_PATHS = frozenset()
 FORBIDDEN_SUFFIXES = (".session", ".session-journal", ".db", ".sqlite", ".sqlite3", ".log")
 _FORBIDDEN_BASENAMES_CASEFOLD = frozenset(name.casefold() for name in FORBIDDEN_BASENAMES)
-_FORBIDDEN_DIRECTORIES_CASEFOLD = frozenset(name.casefold() for name in FORBIDDEN_DIRECTORY_NAMES)
+_GLOBALLY_FORBIDDEN_DIRECTORIES_CASEFOLD = frozenset(
+    name.casefold() for name in GLOBALLY_FORBIDDEN_DIRECTORY_NAMES
+)
+_PROJECT_FORBIDDEN_DIRECTORIES_CASEFOLD = frozenset(
+    name.casefold() for name in PROJECT_FORBIDDEN_DIRECTORY_NAMES
+)
+_DEPENDENCY_ALLOWED_DIRECTORIES_CASEFOLD = frozenset(
+    name.casefold() for name in DEPENDENCY_ALLOWED_DIRECTORY_NAMES
+)
+_RUNTIME_MOUNT_ROOT_NAMES_CASEFOLD = frozenset(name.casefold() for name in RUNTIME_MOUNT_ROOT_NAMES)
 _FORBIDDEN_RELATIVE_PATHS_CASEFOLD = frozenset(path.casefold() for path in FORBIDDEN_RELATIVE_PATHS)
+# Python dependencies are installed under a versioned site/dist-packages
+# directory. A non-project dependency package may ship its own test fixtures,
+# but the project distribution itself is never dependency-owned content.
+# Debian system Python uses python3/dist-packages, while the official Python
+# image installs into python3.15/site-packages.
+DEPENDENCY_SITE_PACKAGES_PATTERN = re.compile(
+    r"^(?:usr/local|usr)/lib/python[0-9]+(?:\.[0-9]+)?/"
+    r"(?:site-packages|dist-packages)/([^/]+)/"
+)
+# Debian package-manager logs are created by the upstream base image outside
+# TGHarbor-owned roots. Other .log files remain globally forbidden.
+SYSTEM_PACKAGE_MANAGER_LOG_PATHS = frozenset(
+    {
+        "var/log/alternatives.log",
+        "var/log/apt/history.log",
+        "var/log/apt/term.log",
+        "var/log/dpkg.log",
+    }
+)
+
+
+def _is_project_distribution_name(name: str) -> bool:
+    """Return whether a path component names the TGHarbor distribution."""
+
+    return "tgharbor" in name.casefold()
+
+
+def _is_dependency_owned_path(normalized: str) -> bool:
+    """Return whether a normalized path is non-project package content.
+
+    Dependency ownership is limited to a package inside a Python site/dist
+    packages tree. Any path containing a TGHarbor component or distribution
+    metadata directory is never dependency-owned, so a project test or
+    documentation tree cannot hide behind a dependency package prefix or a
+    fabricated ``.dist-info`` path.
+    """
+
+    folded = normalized.casefold()
+    parts = tuple(part for part in folded.split("/") if part)
+    if not parts:
+        return False
+    if any(_is_project_distribution_name(part) for part in parts):
+        return False
+    if any(part.endswith((".dist-info", ".egg-info")) for part in parts):
+        return False
+    match = DEPENDENCY_SITE_PACKAGES_PATTERN.match(folded)
+    if match is None:
+        return False
+    package = match.group(1)
+    if package in _PROJECT_FORBIDDEN_DIRECTORIES_CASEFOLD:
+        return False
+    if package in _GLOBALLY_FORBIDDEN_DIRECTORIES_CASEFOLD:
+        return False
+    return package not in _RUNTIME_MOUNT_ROOT_NAMES_CASEFOLD
+
+
+def _is_debian_package_manager_log(normalized: str) -> bool:
+    return normalized.casefold() in SYSTEM_PACKAGE_MANAGER_LOG_PATHS
+
+
+def _project_directory_forbidden(parts: tuple[str, ...], relative: str) -> bool:
+    """Return whether a project/runtime directory name is forbidden here.
+
+    A globally sensitive directory is always forbidden. The runtime mount roots
+    (/config, /data, /downloads) and other project layout names are forbidden
+    except for dependency-owned test fixtures under a Python site/dist-packages
+    tree. Data, download, documentation, repository, and runtime-state names
+    remain forbidden even inside a dependency package; only its test fixtures
+    are dependency-owned content.
+    """
+
+    if any(part in _GLOBALLY_FORBIDDEN_DIRECTORIES_CASEFOLD for part in parts):
+        return True
+    if parts[0] in _RUNTIME_MOUNT_ROOT_NAMES_CASEFOLD:
+        # The Dockerfile creates empty external mount roots; no image payload
+        # may exist beneath them.
+        return len(parts) > 1
+    forbidden_parts = [part for part in parts if part in _PROJECT_FORBIDDEN_DIRECTORIES_CASEFOLD]
+    if not forbidden_parts:
+        return False
+    if not _is_dependency_owned_path(relative):
+        return True
+    return not all(part in _DEPENDENCY_ALLOWED_DIRECTORIES_CASEFOLD for part in forbidden_parts)
+
+
 # Published runtime layers carry the root directory member as ``.`` (observed in
 # the prior published-layer evidence). ``tarfile`` serializes a directory as a
 # trailing-slash header and strips that slash when parsing, so a serialized
@@ -577,7 +693,10 @@ def _history_payload_path_problem(value: str, *, allow_runtime_mounts: bool) -> 
         and parts[-1] in RUNTIME_CONFIG_BASENAMES
     ):
         return None
-    if any(part in _FORBIDDEN_DIRECTORIES_CASEFOLD for part in parts):
+    if not allow_runtime_mounts and parts[0] in _RUNTIME_MOUNT_ROOT_NAMES_CASEFOLD:
+        return "history references runtime volume material"
+    relative = "/".join(parts)
+    if _project_directory_forbidden(parts, relative):
         return "history references excluded development material"
     if any(part in _FORBIDDEN_BASENAMES_CASEFOLD for part in parts):
         return "history references a restricted, configuration, or development file"
@@ -674,12 +793,16 @@ def _forbidden_layer_path_reason(
         return "forbidden restricted path"
     if relative in _FORBIDDEN_RELATIVE_PATHS_CASEFOLD:
         return "forbidden restricted file"
-    if any(part in _FORBIDDEN_DIRECTORIES_CASEFOLD for part in parts):
+    if _project_directory_forbidden(parts, relative):
+        if any(part in _GLOBALLY_FORBIDDEN_DIRECTORIES_CASEFOLD for part in parts):
+            return "forbidden secret or local-documentation directory"
         return "forbidden development directory"
     basename = parts[-1]
     if basename in _FORBIDDEN_BASENAMES_CASEFOLD:
         return "forbidden restricted, configuration, or development file"
     if basename.endswith(FORBIDDEN_SUFFIXES):
+        if _is_debian_package_manager_log(relative):
+            return None
         return "forbidden user-state file suffix"
     return None
 
@@ -716,7 +839,15 @@ def _normalize_layer_member_path(name: str) -> tuple[str, str | None]:
 def _resolve_layer_link_target(
     member_path: str, target: str, *, hardlink: bool
 ) -> tuple[str | None, str]:
-    """Resolve a link target textually; links are never followed."""
+    """Resolve a link target textually; links are never followed.
+
+    An absolute target names a path inside the container filesystem, so the
+    leading root is stripped and every remaining component is validated under
+    the same image-root policy as a member path. Relative symbolic-link targets
+    resolve against the member's parent directory, matching kernel semantics.
+    Tar hard-link targets are always archive-root-relative and are therefore
+    never resolved against the member parent. Unsupported forms fail closed.
+    """
 
     if not target:
         return None, "link target is empty"
@@ -724,19 +855,32 @@ def _resolve_layer_link_target(
         return None, "link target contains a NUL byte"
     if "\\" in target:
         return None, "link target contains an ambiguous backslash"
-    if target.startswith("/") or WINDOWS_DRIVE_PATTERN.match(target):
-        return None, "link target is absolute"
+    if WINDOWS_DRIVE_PREFIX_PATTERN.match(target):
+        return None, "link target uses a Windows drive path"
+    absolute = target.startswith("/")
+    if absolute:
+        if target.startswith("//"):
+            return None, "link target uses an ambiguous container root"
+        target = target[1:]
     target = target.rstrip("/")
     if not target:
+        if absolute:
+            return None, "link target resolves to the container root"
         return None, "link target is empty"
     parts = target.split("/")
-    base = [] if hardlink else member_path.split("/")[:-1]
+    if absolute or hardlink:
+        # Absolute targets and hard-link names are both image-root-relative.
+        base: list[str] = []
+    else:
+        base = member_path.split("/")[:-1]
     for part in parts:
         if part == "":
             return None, "link target contains an empty path component"
-        if part == ".":
-            continue
-        if part == "..":
+        if part in {".", ".."}:
+            if absolute or hardlink:
+                return None, "link target contains traversal or normalization ambiguity"
+            if part == ".":
+                continue
             if not base:
                 return None, "link target escapes the layer root"
             base.pop()
@@ -744,7 +888,7 @@ def _resolve_layer_link_target(
         base.append(part)
     resolved = "/".join(base)
     if not resolved:
-        return None, "link target resolves to the layer root"
+        return None, "link target resolves to the container root"
     return resolved, ""
 
 
@@ -1404,10 +1548,13 @@ import sys
 import tgharbor
 
 forbidden_names = {
-    ".env", ".env.local", ".env.production", "config.yaml", "config.yml",
-    "compose.yaml", "compose.yml", "compose.override.yaml", "compose.local.yaml",
+    ".env", ".env.local", ".env.production", "agent.md", "agents.md",
+    "config.yaml", "config.yml", "compose.yaml", "compose.yml",
+    "compose.override.yaml", "compose.local.yaml", "handoff.md", "roadmap.md",
 } | set(__EXTRA_BASENAMES__)
-forbidden_dirs = {".git", "docs", "tests"} | set(__EXTRA_DIRECTORIES__)
+forbidden_dirs = {
+    ".git", "data", "docs", "docs-local", "download", "downloads", "tests",
+} | set(__EXTRA_DIRECTORIES__)
 forbidden_relative = set(__EXTRA_RELATIVE_PATHS__)
 forbidden_suffixes = (".session", ".session-journal", ".db", ".sqlite", ".sqlite3", ".log")
 directories = {}

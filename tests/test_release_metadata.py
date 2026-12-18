@@ -9,7 +9,7 @@ import yaml
 import tgharbor
 
 ROOT = Path(__file__).parents[1]
-VERSION = "0.2.3"
+VERSION = "0.2.4"
 CI_WORKFLOW = ROOT / ".github/workflows/ci.yml"
 GITLEAKS_VERSION = "8.30.1"
 GITLEAKS_LINUX_X64_SHA256 = "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb"
@@ -23,7 +23,8 @@ def test_final_release_version_and_changelog_are_aligned() -> None:
     assert tgharbor.__version__ == VERSION
     # Published headings stay ordered, and the newest release sits directly below the
     # empty Unreleased section so the changelog tracks the current package version.
-    assert changelog.index("## Unreleased") < changelog.index("## 0.2.3 - 2026-11-24")
+    assert changelog.index("## Unreleased") < changelog.index("## 0.2.4 - 2026-12-18")
+    assert changelog.index("## 0.2.4 - 2026-12-18") < changelog.index("## 0.2.3 - 2026-11-24")
     assert changelog.index("## 0.2.3 - 2026-11-24") < changelog.index("## 0.2.1 - 2026-11-07")
     assert "## 0.2.0 - 2026-11-07" in changelog
     assert ".dev0" not in changelog
@@ -33,7 +34,7 @@ def test_dockerfile_declares_release_oci_metadata_build_arguments() -> None:
     dockerfile = (ROOT / "Dockerfile").read_text(encoding="utf-8")
 
     expected_arguments = {
-        "ARG TGHARBOR_IMAGE_VERSION=0.2.3",
+        "ARG TGHARBOR_IMAGE_VERSION=0.2.4",
         "ARG TGHARBOR_IMAGE_REVISION=uncommitted",
         "ARG TGHARBOR_IMAGE_SOURCE=local",
         "ARG TGHARBOR_IMAGE_CREATED=1970-01-01T00:00:00Z",
@@ -63,7 +64,7 @@ def test_dockerfile_preserves_non_root_runtime_contract() -> None:
 def test_release_procedure_requires_candidate_provenance_overrides() -> None:
     procedure = (ROOT / "docs/3-operations/302-release-security.md").read_text(encoding="utf-8")
 
-    assert "--build-arg TGHARBOR_IMAGE_VERSION=0.2.3" in procedure
+    assert "--build-arg TGHARBOR_IMAGE_VERSION=0.2.4" in procedure
     assert '--build-arg TGHARBOR_IMAGE_REVISION="$CANDIDATE_COMMIT"' in procedure
     assert '--build-arg TGHARBOR_IMAGE_SOURCE="$TGHARBOR_IMAGE_SOURCE"' in procedure
     assert '--build-arg TGHARBOR_IMAGE_CREATED="$TGHARBOR_IMAGE_CREATED"' in procedure

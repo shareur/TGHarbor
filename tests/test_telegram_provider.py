@@ -23,19 +23,25 @@ from tgharbor.core.errors import (
     RetryableDownloadError,
 )
 from tgharbor.core.jobs import DownloadJob, JobStatus, SourceSession
+from tgharbor.telegram.links import parse_message_link
 from tgharbor.telegram.provider import TelethonMediaProvider
 
 _UNSET = object()
 
 
-def job(chat: str = "channel", destination_name: str | None = None) -> DownloadJob:
+def job(
+    chat: str = "channel",
+    destination_name: str | None = None,
+    *,
+    message_id: int = 42,
+) -> DownloadJob:
     now = datetime.now(UTC)
     return DownloadJob(
         id=uuid4(),
         requester_id=1001,
         source_session=SourceSession.USER,
         source_chat=chat,
-        source_message_id=42,
+        source_message_id=message_id,
         destination_name=destination_name,
         status=JobStatus.RUNNING,
         attempt_count=1,
@@ -66,10 +72,12 @@ class FakeClient:
         self.download_error = download_error
         self.download_result = download_result
         self.entity: object | None = None
+        self.message_ids: int | None = None
         self.destination: Path | None = None
 
     async def get_messages(self, entity: object, *, ids: int) -> object | None:
         self.entity = entity
+        self.message_ids = ids
         if self.error is not None:
             raise self.error
         return self.message
@@ -129,6 +137,33 @@ def test_builtin_detail_constants_exactly_form_public_allowlist() -> None:
     assert builtin_constants == PUBLIC_DOWNLOAD_ERROR_DETAILS
     assert frozenset(BUILTIN_DOWNLOAD_ERROR_DETAILS) == builtin_constants
     assert len(BUILTIN_DOWNLOAD_ERROR_DETAILS) == len(builtin_constants)
+
+
+async def test_describe_uses_parsed_single_link_identifiers_without_suffix() -> None:
+    reference = parse_message_link("https://t.me/vcx5j0wa1e35b/281?single")
+    client = FakeClient(media_message())
+    provider = TelethonMediaProvider(client)
+
+    descriptor = await provider.describe(job(reference.chat, message_id=reference.message_id))
+
+    assert descriptor.file_name == "clip.mp4"
+    assert client.entity == "vcx5j0wa1e35b"
+    assert client.message_ids == 281
+    assert reference.chat == "vcx5j0wa1e35b"
+    assert reference.message_id == 281
+    assert "?" not in client.entity
+    assert "single" not in client.entity
+
+
+async def test_describe_single_link_derived_filename_has_no_query_suffix() -> None:
+    reference = parse_message_link("https://t.me/vcx5j0wa1e35b/281?single")
+    provider = TelethonMediaProvider(FakeClient(media_message(None, ext=".mp4")))
+
+    descriptor = await provider.describe(job(reference.chat, message_id=reference.message_id))
+
+    assert descriptor.file_name == "telegram_281.mp4"
+    assert "?" not in descriptor.file_name
+    assert "single" not in descriptor.file_name
 
 
 async def test_describe_and_download_media(tmp_path: Path) -> None:

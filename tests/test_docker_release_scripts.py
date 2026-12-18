@@ -28,7 +28,7 @@ TAG_OBJECT = "a" * 40
 DEFAULT_BRANCH_SHA = "c" * 40
 EPOCH = 1794073375
 INDEX_DIGEST = "sha256:" + "e" * 64
-CANDIDATE_TAG = "v0.2.3"
+CANDIDATE_TAG = "v0.2.4"
 CANDIDATE_SHA = "2b9ed1f70860601759177758842c219f5126d096"
 CANDIDATE_SHA_TAG = "sha-2b9ed1f70860"
 LIVE_DIGEST = "sha256:b40996ef4938f8545e5eaee86c91fc57b3d27f9b087353d02a97ae7548c5f560"
@@ -883,7 +883,7 @@ def test_registry_policy_rejects_immutable_version_or_sha_tag_present() -> None:
         validate.validate_registry_tag_policy(
             candidate_metadata(),
             (
-                registry_tag("0.2.3", old_digest),
+                registry_tag("0.2.4", old_digest),
                 registry_tag("0.2.1", LIVE_DIGEST),
                 registry_tag(LIVE_SHA_TAG),
             ),
@@ -928,7 +928,7 @@ def test_registry_policy_rejects_newer_or_equal_alias_versions() -> None:
         validate.validate_registry_tag_policy(
             candidate_metadata(),
             (
-                registry_tag("0.2.4", newer_digest),
+                registry_tag("0.2.5", newer_digest),
                 registry_tag("sha-ffffffffffff", newer_digest),
                 registry_tag("latest", newer_digest),
             ),
@@ -938,7 +938,7 @@ def test_registry_policy_rejects_newer_or_equal_alias_versions() -> None:
         validate.validate_registry_tag_policy(
             candidate_metadata(),
             (
-                registry_tag("0.2.3", newer_digest),
+                registry_tag("0.2.4", newer_digest),
                 registry_tag("sha-ffffffffffff", newer_digest),
                 registry_tag("latest", newer_digest),
             ),
@@ -952,7 +952,7 @@ def test_registry_policy_rejects_global_rollback_even_without_aliases() -> None:
         validate.validate_registry_tag_policy(
             candidate_metadata(),
             (
-                registry_tag("0.2.4", newer_digest),
+                registry_tag("0.2.5", newer_digest),
                 registry_tag("sha-ffffffffffff", newer_digest),
             ),
             prior_registry(),
@@ -1245,7 +1245,7 @@ def test_docker_hub_live_catalog_flows_through_forward_only_policy() -> None:
     )
     tags = validate.DockerHubTags(opener=opener).list_tags()
     assert "0.2" not in {record.tag for record in tags}
-    assert "0.2.3" not in {record.tag for record in tags}
+    assert "0.2.4" not in {record.tag for record in tags}
     assert CANDIDATE_SHA_TAG not in {record.tag for record in tags}
     validate.validate_registry_tag_policy(candidate_metadata(), tags, prior_registry())
 
@@ -1326,7 +1326,7 @@ def test_docker_hub_list_tags_bounds_pages_and_response_size(
 def test_pre_push_command_applies_forward_only_alias_policy(tmp_path: Path) -> None:
     repo = tmp_path / "release"
     repo.mkdir()
-    sha = _make_release_repo(repo, pyproject_version="0.2.3", runtime_version="0.2.3")
+    sha = _make_release_repo(repo, pyproject_version="0.2.4", runtime_version="0.2.4")
     api = FakeGitHub(remote_mapping(tag=CANDIDATE_TAG, tag_name=CANDIDATE_TAG, commit=sha))
     catalog = FakeCatalog(
         [
@@ -1343,7 +1343,7 @@ def test_pre_push_command_applies_forward_only_alias_policy(tmp_path: Path) -> N
         catalog=catalog,
         registry=prior_registry(),
     )
-    assert metadata.version == "0.2.3"
+    assert metadata.version == "0.2.4"
     assert metadata.sha_tag == f"sha-{sha[:12]}"
     assert catalog.calls == 1
 
@@ -1352,7 +1352,7 @@ def test_pre_push_command_applies_forward_only_alias_policy(tmp_path: Path) -> N
             registry_tag("0.2.1"),
             registry_tag(LIVE_SHA_TAG),
             registry_tag("latest"),
-            registry_tag("0.2.3"),
+            registry_tag("0.2.4"),
         ]
     )
     with pytest.raises(validate.ValidationError, match="immutable release tag already exists"):
@@ -1707,7 +1707,7 @@ SAFE_HISTORY_ENTRIES = (
     "ENV TGHARBOR_DATA_DIR=/data TGHARBOR_DOWNLOADS_DIR=/downloads",
     "ARG TGHARBOR_IMAGE_SOURCE=https://github.com/shareur/TGHarbor",
     f"ARG TGHARBOR_IMAGE_REVISION={PUBLISHED_V023_SHA}",
-    "ARG TGHARBOR_IMAGE_VERSION=0.2.3",
+    "ARG TGHARBOR_IMAGE_VERSION=0.2.4",
     "RUN pip install --no-cache-dir .",
     "RUN mkdir -p /config /data /downloads",
     "RUN --mount=type=secret,id=pip pip install --no-cache-dir .",
@@ -1812,6 +1812,28 @@ PAYLOAD_PATH_HISTORY_ENTRIES = (
 
 @pytest.mark.parametrize("entry", PAYLOAD_PATH_HISTORY_ENTRIES)
 def test_history_scan_rejects_copied_payload_paths(entry: str) -> None:
+    with pytest.raises(verify.VerificationError):
+        verify.assert_history_has_no_project_payload([{"created_by": entry}])
+
+
+@pytest.mark.parametrize(
+    "entry",
+    [
+        "COPY . /usr/local/lib/python3.15/site-packages/tgharbor/tests/",
+        "COPY . /usr/local/lib/python3.15/site-packages/aiosqlite/tests/.env",
+        "COPY . /usr/local/lib/python3.15/site-packages/aiosqlite/tests/data/",
+        "COPY . /docs-local/",
+        "COPY . /app/docs-local/",
+        "COPY . /var/log/app.log",
+        "COPY . /var/log/apt/app.log",
+        "COPY . /data/",
+        "COPY . /downloads/",
+        "COPY . /config/",
+    ],
+)
+def test_history_scan_rejects_project_runtime_and_unrecognized_log_paths(
+    entry: str,
+) -> None:
     with pytest.raises(verify.VerificationError):
         verify.assert_history_has_no_project_payload([{"created_by": entry}])
 
@@ -2785,6 +2807,47 @@ EXISTING_FORBIDDEN_LAYER_MEMBERS = (
     "app/service.log",
     "./app/.env",
 )
+DEPENDENCY_OWNED_LAYER_MEMBERS = (
+    "usr/local/lib/python3.15/site-packages/aiosqlite/tests",
+    "usr/local/lib/python3.15/site-packages/aiosqlite/tests/__init__.py",
+    "usr/local/lib/python3.15/site-packages/aiosqlite/tests/__main__.py",
+    "usr/local/lib/python3.15/site-packages/aiosqlite/tests/helpers.py",
+    "usr/local/lib/python3.15/site-packages/aiosqlite/tests/__pycache__/helpers.pyc",
+    "usr/lib/python3/dist-packages/legacy/tests/test_neutral.py",
+)
+SYSTEM_PACKAGE_MANAGER_LOG_MEMBERS = (
+    "var/log/alternatives.log",
+    "var/log/apt/history.log",
+    "var/log/apt/term.log",
+    "var/log/dpkg.log",
+)
+PROJECT_AND_RUNTIME_EQUIVALENT_LAYER_MEMBERS = (
+    "tests/neutral.py",
+    "app/tests/neutral.py",
+    "src/tests/neutral.py",
+    "opt/tgharbor/tests/neutral.py",
+    "srv/workspace/tests/neutral.py",
+    "usr/local/lib/python3.15/site-packages/tgharbor/tests/neutral.py",
+    "usr/local/lib/python3.15/site-packages/tgharbor-0.2.3.dist-info/tests/neutral.py",
+    "usr/local/lib/python3.15/site-packages/aiosqlite/tests/data/neutral.txt",
+    "usr/local/lib/python3.15/site-packages/aiosqlite/tests/.env",
+    "usr/local/lib/python3.15/site-packages/aiosqlite/tests/state.session",
+    "usr/local/lib/python3.15/site-packages/aiosqlite/tests/docs-local/design.md",
+    "var/log/app.log",
+    "var/log/tgharbor.log",
+    "var/log/apt/app.log",
+    "data/tgharbor.db",
+    "downloads/neutral.bin",
+    "config/config.yaml",
+    "app/state.sqlite3",
+    "docs-local/README.md",
+    "app/docs-local/design.md",
+    "usr/local/lib/python3.15/site-packages/aiosqlite/docs-local/design.md",
+    "AGENTS.md",
+    "handoff.md",
+    "roadmap.md",
+    "usr/local/lib/python3.15/site-packages/tgharbor-0.2.3.dist-info/handoff.md",
+)
 
 
 @pytest.mark.parametrize("media_type", sorted(verify.SUPPORTED_LAYER_MEDIA_TYPES))
@@ -2905,6 +2968,159 @@ def test_layer_scan_rejects_each_forbidden_path_class(member_name: str) -> None:
     assert SENTINEL not in message
 
 
+@pytest.mark.parametrize("member_name", DEPENDENCY_OWNED_LAYER_MEMBERS)
+def test_layer_scan_accepts_dependency_owned_test_fixtures(member_name: str) -> None:
+    data = layer_archive(regular_member(member_name))
+    assert (
+        verify.inspect_layer_archive(
+            layer_blob_digest(data),
+            verify.OCI_GZIP_LAYER_MEDIA_TYPE,
+            data,
+        )
+        is None
+    )
+
+
+@pytest.mark.parametrize("member_name", SYSTEM_PACKAGE_MANAGER_LOG_MEMBERS)
+def test_layer_scan_accepts_debian_package_manager_logs(member_name: str) -> None:
+    data = layer_archive(regular_member(member_name))
+    assert (
+        verify.inspect_layer_archive(
+            layer_blob_digest(data),
+            verify.OCI_GZIP_LAYER_MEDIA_TYPE,
+            data,
+        )
+        is None
+    )
+
+
+@pytest.mark.parametrize("member_name", PROJECT_AND_RUNTIME_EQUIVALENT_LAYER_MEMBERS)
+def test_layer_scan_rejects_project_and_runtime_equivalents(member_name: str) -> None:
+    data = layer_archive(regular_member(member_name))
+    layer_digest = layer_blob_digest(data)
+    with pytest.raises(verify.VerificationError) as caught:
+        verify.inspect_layer_archive(layer_digest, verify.OCI_GZIP_LAYER_MEDIA_TYPE, data)
+    message = str(caught.value)
+    assert layer_digest in message
+    assert member_name in message
+    assert "forbidden" in message
+
+
+@pytest.mark.parametrize(
+    "member_name",
+    [
+        "usr/local/lib/python3.15/site-packages/aiosqlite/tests/state.session",
+        "usr/local/lib/python3.15/site-packages/aiosqlite/tests/library.sqlite3",
+        "usr/local/lib/python3.15/site-packages/aiosqlite/tests/service.log",
+        "usr/local/lib/python3.15/site-packages/aiosqlite/tests/config.yaml",
+        "usr/local/lib/python3.15/site-packages/aiosqlite/tests/compose.yaml",
+        "var/log/app.log",
+        "var/log/apt/app.log",
+        "app/service.log",
+        "data/library.sqlite3",
+        "downloads/neutral.bin",
+    ],
+)
+def test_dependency_and_log_exceptions_remain_fail_closed_for_runtime_state(
+    member_name: str,
+) -> None:
+    data = layer_archive(regular_member(member_name))
+    layer_digest = layer_blob_digest(data)
+    with pytest.raises(verify.VerificationError) as caught:
+        verify.inspect_layer_archive(layer_digest, verify.OCI_GZIP_LAYER_MEDIA_TYPE, data)
+    assert "forbidden" in str(caught.value)
+
+
+@pytest.mark.parametrize(
+    ("member_name", "target", "reason"),
+    [
+        (
+            "usr/local/lib/python3.15/site-packages/aiosqlite/tests/../../../tgharbor/tests/x.py",
+            "../tgharbor/tests/x.py",
+            "traverses",
+        ),
+        (
+            "usr/local/lib/python3.15/site-packages/aiosqlite/tests/link",
+            "../../../../../../../../app/tests/x.py",
+            "escapes",
+        ),
+        (
+            "usr/local/lib/python3.15/site-packages/aiosqlite/tests/link",
+            "../tgharbor/tests/x.py",
+            "forbidden",
+        ),
+        (
+            "usr/local/lib/python3.15/site-packages/aiosqlite/tests/link",
+            "../.env",
+            "forbidden",
+        ),
+        (
+            "usr/local/lib/python3.15/site-packages/aiosqlite/tests/link",
+            "../docs-local/README.md",
+            "forbidden",
+        ),
+    ],
+)
+def test_layer_scan_rejects_dependency_fixture_links_to_forbidden_roots(
+    member_name: str, target: str, reason: str
+) -> None:
+    data = layer_archive(symlink_member(member_name, target))
+    layer_digest = layer_blob_digest(data)
+    with pytest.raises(verify.VerificationError) as caught:
+        verify.inspect_layer_archive(layer_digest, verify.OCI_GZIP_LAYER_MEDIA_TYPE, data)
+    assert reason in str(caught.value)
+
+
+@pytest.mark.parametrize(
+    "target",
+    [
+        "/usr/local/lib/python3.15/site-packages/aiosqlite/tests/helpers.py",
+        "/var/log/apt/history.log",
+        "/var/log/dpkg.log",
+    ],
+)
+def test_layer_scan_policy_applies_to_absolute_root_link_targets(target: str) -> None:
+    data = layer_archive(
+        regular_member("app/main.py"),
+        symlink_member("etc/alternatives/neutral", target),
+    )
+    assert (
+        verify.inspect_layer_archive(
+            layer_blob_digest(data),
+            verify.OCI_GZIP_LAYER_MEDIA_TYPE,
+            data,
+        )
+        is None
+    )
+
+
+@pytest.mark.parametrize(
+    "target",
+    [
+        "/app/tests/neutral.py",
+        "/app/.env",
+        "/data/tgharbor.db",
+        "/downloads/neutral.bin",
+        "/config/config.yaml",
+        "/var/log/app.log",
+        "/docs-local/README.md",
+        "/handoff.md",
+        "/usr/local/lib/python3.15/site-packages/tgharbor/tests/neutral.py",
+        "/usr/local/lib/python3.15/site-packages/aiosqlite/tests/.env",
+    ],
+)
+def test_layer_scan_rejects_forbidden_absolute_root_link_target_equivalents(
+    target: str,
+) -> None:
+    data = layer_archive(symlink_member("etc/alternatives/link", target))
+    layer_digest = layer_blob_digest(data)
+    with pytest.raises(verify.VerificationError) as caught:
+        verify.inspect_layer_archive(layer_digest, verify.OCI_GZIP_LAYER_MEDIA_TYPE, data)
+    message = str(caught.value)
+    assert layer_digest in message
+    assert "forbidden" in message
+
+
 def test_layer_scan_detects_forbidden_member_deleted_by_later_whiteout() -> None:
     metadata = contract.derive_release_metadata(TAG, SHA, EPOCH)
     forbidden = layer_archive(regular_member("app/restricted-tree/neutral.txt", b"neutral\n"))
@@ -3009,9 +3225,20 @@ def test_layer_scan_rejects_traversal_absolute_and_backslash_members(
     ("member_factory", "target", "reason"),
     [
         (symlink_member, "../../etc/passwd", "escapes"),
-        (symlink_member, "/etc/passwd", "absolute"),
-        (hardlink_member, "../outside", "escapes"),
-        (hardlink_member, "/etc/passwd", "absolute"),
+        (symlink_member, "../../app/main.py", "escapes"),
+        (hardlink_member, "../outside", "traversal or normalization ambiguity"),
+        (symlink_member, "/usr/../bin/x", "traversal or normalization ambiguity"),
+        (symlink_member, "/./usr/bin/x", "traversal or normalization ambiguity"),
+        (symlink_member, "/", "container root"),
+        (symlink_member, "///", "ambiguous container root"),
+        (symlink_member, "//usr/bin/x", "ambiguous container root"),
+        (hardlink_member, "/", "container root"),
+        (hardlink_member, "./app/main.py", "traversal or normalization ambiguity"),
+        (symlink_member, "C:/Windows/system.ini", "Windows drive path"),
+        (symlink_member, "C:Windows/system.ini", "Windows drive path"),
+        (symlink_member, "C:\\Windows\\system.ini", "backslash"),
+        (hardlink_member, "app\\main.py", "backslash"),
+        (symlink_member, "app//main.py", "empty path component"),
     ],
 )
 def test_layer_scan_rejects_unsafe_symlink_and_hardlink_targets(
@@ -3025,6 +3252,93 @@ def test_layer_scan_rejects_unsafe_symlink_and_hardlink_targets(
     assert layer_digest in message
     assert "app/link" in message
     assert reason in message
+
+
+@pytest.mark.parametrize(
+    ("member_factory", "member_name", "target"),
+    [
+        # Debian alternatives are absolute links into the container root.
+        (symlink_member, "etc/alternatives/awk", "/usr/bin/mawk"),
+        (symlink_member, "etc/alternatives/more", "/bin/more"),
+        (symlink_member, "etc/alternatives/awk", "mawk"),
+        # Absolute symbolic and hard links resolve under the image root.
+        (symlink_member, "app/link", "/app/main.py"),
+        (hardlink_member, "app/link", "/app/main.py"),
+        (hardlink_member, "usr/bin/awk", "/usr/bin/mawk"),
+    ],
+)
+def test_layer_scan_accepts_container_root_and_relative_link_targets(
+    member_factory: Any, member_name: str, target: str
+) -> None:
+    data = layer_archive(
+        regular_member("app/main.py"),
+        regular_member("usr/bin/mawk"),
+        member_factory(member_name, target),
+    )
+    assert (
+        verify.inspect_layer_archive(
+            layer_blob_digest(data),
+            verify.OCI_GZIP_LAYER_MEDIA_TYPE,
+            data,
+        )
+        is None
+    )
+
+
+@pytest.mark.parametrize(
+    ("member_factory", "target"),
+    [
+        (symlink_member, "/app/.env"),
+        (hardlink_member, "/app/.env"),
+        (symlink_member, "/app/config.yaml"),
+        (hardlink_member, "/app/config.yaml"),
+        (symlink_member, "/app/state.session"),
+        (hardlink_member, "/app/state.sqlite3"),
+        (symlink_member, "/tests/neutral.py"),
+        (hardlink_member, "/docs/readme.md"),
+        (symlink_member, "/.git/config"),
+        (symlink_member, "/var/log/app.log"),
+    ],
+)
+def test_layer_scan_rejects_forbidden_container_root_link_targets(
+    member_factory: Any, target: str
+) -> None:
+    data = layer_archive(member_factory("app/link", target))
+    layer_digest = layer_blob_digest(data)
+    with pytest.raises(verify.VerificationError) as caught:
+        verify.inspect_layer_archive(layer_digest, verify.OCI_GZIP_LAYER_MEDIA_TYPE, data)
+    message = str(caught.value)
+    assert layer_digest in message
+    assert "app/link" in message
+    assert "forbidden" in message
+    assert target not in message.split("member app/link:", 1)[-1]
+
+
+@pytest.mark.parametrize(
+    ("member_factory", "target"),
+    [
+        (symlink_member, "/app/restricted-tree/neutral.txt"),
+        (hardlink_member, "/app/restricted-tree/neutral.txt"),
+        (symlink_member, "/app/governance-note.md"),
+        (hardlink_member, "/app/governance-note.md"),
+    ],
+)
+def test_layer_scan_applies_injected_policy_to_container_root_link_targets(
+    member_factory: Any, target: str
+) -> None:
+    data = layer_archive(member_factory("app/link", target))
+    layer_digest = layer_blob_digest(data)
+    with pytest.raises(verify.VerificationError) as caught:
+        verify.inspect_layer_archive(
+            layer_digest,
+            verify.OCI_GZIP_LAYER_MEDIA_TYPE,
+            data,
+            RESTRICTED_POLICY,
+        )
+    message = str(caught.value)
+    assert layer_digest in message
+    assert "app/link" in message
+    assert "forbidden" in message
 
 
 @pytest.mark.parametrize(

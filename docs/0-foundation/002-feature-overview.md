@@ -44,6 +44,9 @@ Bot, or submit exactly one supported message link:
 
 - Public chat: `https://t.me/<username>/<message-id>`
 - Private chat: `https://t.me/c/<internal-chat-id>/<message-id>`
+- Telegram share links may append the bare `?single` flag (for example
+  `https://t.me/<username>/<message-id>?single`); it is discarded and only the
+  chat and message IDs are used.
 
 The user account must already have access to a linked message. TGHarbor does not crawl
 history or bypass Telegram permissions. A submitted link is routed through the user

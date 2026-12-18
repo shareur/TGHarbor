@@ -53,8 +53,9 @@ TGHarbor uses two independent Telegram sessions behind the same Provider contrac
 - The Bot session receives media or albums sent or forwarded by an authorized user.
   Albums are handled once by a dedicated album handler; grouped messages are ignored
   by the single-message handler. It downloads the Bot-visible messages.
-- The user session resolves one public or private `https://t.me/` message link.
-  The logged-in account must already have access to that message.
+- The user session resolves one public or private `https://t.me/` message link;
+  a bare Telegram `?single` suffix is accepted and discarded. The logged-in account
+  must already have access to that message.
 
 The authorization boundary is the Job API. A Telegram user ID is checked before
 job creation, lookup, or cancellation. Jobs remain requester-scoped. The Bot only

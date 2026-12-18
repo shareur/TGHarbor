@@ -41,7 +41,8 @@ unsupported names are rejected. Commands do not silently overwrite existing file
 
 Sending a Telegram album queues every media message once with one opaque batch identity
 and the exact album member count. A single message or a supported message link remains a
-one-member job; a linked album member is not expanded by crawling the remote album.
+one-member job; a linked album member is not expanded by crawling the remote album. A
+supported message link may carry Telegram's bare `?single` suffix, which is ignored.
 Accepted link/upload messages reply `Download queued · <short-id>` with the source,
 pending status, and next `/status <short-id>` guidance. An album replies
 `Album queued · <count> files` and states that Move all appears after every file

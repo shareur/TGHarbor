@@ -33,6 +33,8 @@ TGHarbor 是通过私有 Bot 会话操作的自托管 Telegram 下载与共享�
 
 - 公开聊天：`https://t.me/<username>/<message-id>`
 - 私有聊天：`https://t.me/c/<internal-chat-id>/<message-id>`
+- Telegram 分享链接可能附带裸 `?single` 标记（例如
+  `https://t.me/<username>/<message-id>?single`）；该标记会被丢弃，仅使用聊天和消息 ID。
 
 用户账号必须本来就能访问链接消息。TGHarbor 不抓取历史，也不绕过 Telegram 权限。即使 Telegram 给 Bot 消息附加了自动网页预览，提交的链接仍通过用户客户端处理。只有实际 Telegram 文件才会作为直接 Bot 媒体接受。
 

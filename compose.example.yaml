@@ -3,7 +3,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-    image: tgharbor:0.2.3
+    image: tgharbor:0.2.4
     container_name: tgharbor
     restart: unless-stopped
     init: true

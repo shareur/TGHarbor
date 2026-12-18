@@ -31,7 +31,7 @@ tgharbor run --config config.yaml
 
 ## Docker 启动
 
-示例使用项目范围内由 Docker 管理的 `tgharbor_data` 与 `tgharbor_downloads` 命名卷，不包含固定宿主存储路径，并以内建非 root 镜像用户运行。它把本地镜像名称固定为 `tgharbor:0.2.3`，而不是浮动的次版本标签。无人值守启动前必须先创建用户会话：
+示例使用项目范围内由 Docker 管理的 `tgharbor_data` 与 `tgharbor_downloads` 命名卷，不包含固定宿主存储路径，并以内建非 root 镜像用户运行。它把本地镜像名称固定为 `tgharbor:0.2.4`，而不是浮动的次版本标签。无人值守启动前必须先创建用户会话：
 
 ```bash
 chmod 600 .env config.yaml
@@ -41,7 +41,7 @@ docker compose up -d
 docker compose logs -f tgharbor
 ```
 
-Compose 构建使用 OCI 来源默认值，将镜像标识为未提交的本地构建。发布镜像必须改为从不可变候选构建，并按[发布安全流程](302-release-security.md#容器身份与来源)提供 revision、source 和 created 参数。本地 `tgharbor:0.2.3` 标签不是不可变部署身份；任何上线前都必须验证并记录发布镜像摘要。
+Compose 构建使用 OCI 来源默认值，将镜像标识为未提交的本地构建。发布镜像必须改为从不可变候选构建，并按[发布安全流程](302-release-security.md#容器身份与来源)提供 revision、source 和 created 参数。本地 `tgharbor:0.2.4` 标签不是不可变部署身份；任何上线前都必须验证并记录发布镜像摘要。
 
 Compose 以只读方式映射 `config.yaml`。数据库和两个 Telegram 会话位于数据卷，完成媒体与整理状态位于下载卷。重建容器会保留两个卷；`docker compose down -v` 会删除它们，除非数据明确可丢弃或已有备份，否则不得使用。不要把服务扩展到多个副本：TGHarbor 明确使用一个应用实例锁，并在该进程内运行多个 Worker。
 
@@ -83,7 +83,7 @@ TGHarbor 将日志写入标准错误；Docker 通过其日志驱动一并捕获�
 ## Bot 使用
 
 - 在 Bot 私聊中发送或转发一条媒体消息。
-- 发送一条 `https://t.me/<name>/<id>` 或 `https://t.me/c/<id>/<id>` 链接。
+- 发送一条 `https://t.me/<name>/<id>` 或 `https://t.me/c/<id>/<id>` 链接；Telegram 的裸 `?single` 后缀会被接受并忽略。
 - 使用 `/status` 查看 pending/running 任务，用 `/status <job-id>` 查看单个任务，并用 `/history [page]` 查看终态历史。
 - 使用 `/cancel <job-id>` 取消等待任务或请求取消运行任务。
 - 使用 `/files [page]`、`/dirs [page]` 和 `/stats` 查看共享文件库。
